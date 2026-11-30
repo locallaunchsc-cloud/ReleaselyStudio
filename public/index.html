@@ -1025,8 +1025,9 @@ function coverCanvas(size){
     x.fillStyle = g; x.fillRect(0,0,size,size);
     const album = $("album").value.trim() || $("artist").value.trim() || "New music";
     x.fillStyle = "#F5D90A"; x.textBaseline = "alphabetic";
-    fitText(x, album, size*0.84, size*0.16, 800, DISPLAY, size*0.05);
-    x.fillText(album, size*0.08, size*0.9);
+    const wf = wrapFit(x, album, size*0.84, size*0.16, 800, DISPLAY, size*0.05, 3);
+    const lh = wf.size*1.05;
+    wf.lines.forEach((ln, i) => x.fillText(ln, size*0.08, size*0.9 - (wf.lines.length-1-i)*lh));
   }
   return c;
 }
@@ -1328,9 +1329,9 @@ function drawReleaseCard(c, info){
   x.fillStyle = "#F5D90A"; x.beginPath(); x.roundRect(80, 70, lw + 44, 52, 26); x.fill();
   x.fillStyle = "#141833"; x.fillText(label, 102, 106);
   // titles
-  x.fillStyle = "#fff"; fitText(x, info.album, w - 160, 92, 800, DISPLAY, 44); x.fillText(info.album, 80, 1010);
+  x.fillStyle = "#fff"; fitText(x, info.album, w - 160, 92, 800, DISPLAY, 44); x.fillText(ellipsize(x, info.album, w - 160), 80, 1010);
   x.fillStyle = "rgba(255,255,255,.78)"; fitText(x, info.artist, w - 160, 50, 600, BODY, 28);
-  if (info.artist) x.fillText(info.artist, 80, 1076);
+  if (info.artist) x.fillText(ellipsize(x, info.artist, w - 160), 80, 1076);
   x.fillStyle = "rgba(255,255,255,.6)"; x.font = `500 30px ${BODY}`;
   x.fillText(`${info.songs} song${info.songs === 1 ? "" : "s"} · ${info.mins} min · full album video`, 80, 1132);
   // footer
@@ -1552,8 +1553,43 @@ async function initFormats(){
 /* ---------- video frame ---------- */
 function fitText(ctx, text, maxW, size, weight, family, min=18){
   let s = size;
-  do { ctx.font = `${weight} ${s}px ${family}`; if (ctx.measureText(text).width <= maxW) break; s -= 2; } while (s > min);
+  ctx.font = `${weight} ${s}px ${family}`;
+  while (s > min && ctx.measureText(text).width > maxW){ s -= 2; ctx.font = `${weight} ${s}px ${family}`; }
   return s;
+}
+// Long titles: shrink a little, then wrap onto up to maxLines lines, ellipsizing only as a last resort.
+// Leaves ctx.font set to the chosen size. Returns { lines, size }.
+function wrapFit(ctx, text, maxW, size, weight, family, min, maxLines){
+  const words = String(text).trim().split(/\s+/).filter(Boolean);
+  const fits = (str) => ctx.measureText(str).width <= maxW;
+  const layout = (s) => {
+    ctx.font = `${weight} ${s}px ${family}`;
+    const lines = []; let cur = "";
+    for (const w of words){
+      const t = cur ? cur + " " + w : w;
+      if (fits(t)) { cur = t; continue; }
+      if (cur) lines.push(cur);
+      cur = w;
+      if (!fits(cur)){ // single word wider than the box: break it by characters
+        let chunk = "";
+        for (const ch of cur){ if (fits(chunk + ch)) chunk += ch; else { lines.push(chunk); chunk = ch; } }
+        cur = chunk;
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  };
+  let s = size, lines = layout(s);
+  // Shrink until it fits in one line, but never below ~70% of the starting size before wrapping.
+  const oneLineMin = Math.max(min, Math.round(size * 0.7));
+  while (lines.length > 1 && s > oneLineMin){ s -= 2; lines = layout(s); }
+  // Still too long: shrink further only until it fits in maxLines.
+  while (lines.length > maxLines && s > min){ s -= 2; lines = layout(s); }
+  if (lines.length > maxLines){
+    lines = lines.slice(0, maxLines);
+    lines[maxLines-1] = ellipsize(ctx, lines[maxLines-1] + "…", maxW);
+  }
+  return { lines, size: s };
 }
 function ellipsize(ctx, text, maxW){
   if (ctx.measureText(text).width <= maxW) return text;
@@ -1584,9 +1620,10 @@ function drawFrame(ctx, current, textOnly){
   ctx.shadowColor = "transparent";
   if (!cover){
     ctx.fillStyle = "#F5D90A"; ctx.textBaseline = "alphabetic";
-    const s = fitText(ctx, album, cs-100, 120, 800, DISPLAY, 40);
-    ctx.fillText(album, cx+50, cy+cs-60);
-    if (artist){ ctx.fillStyle="#FFFFFF"; ctx.font = `500 44px ${BODY}`; ctx.fillText(ellipsize(ctx,artist,cs-100), cx+50, cy+cs-60-s-10); }
+    const wf = wrapFit(ctx, album, cs-100, 120, 800, DISPLAY, 40, 3);
+    const lh = wf.size*1.05;
+    wf.lines.forEach((ln, i) => ctx.fillText(ln, cx+50, cy+cs-60 - (wf.lines.length-1-i)*lh));
+    if (artist){ ctx.fillStyle="#FFFFFF"; ctx.font = `500 44px ${BODY}`; ctx.fillText(ellipsize(ctx,artist,cs-100), cx+50, cy+cs-60-(wf.lines.length-1)*lh-wf.size-10); }
   }
   }
   // right panel
@@ -1595,8 +1632,9 @@ function drawFrame(ctx, current, textOnly){
   let y = cy;
   if (artist){ ctx.fillStyle = "rgba(255,255,255,.72)"; ctx.font = `500 38px ${BODY}`; ctx.fillText(ellipsize(ctx,artist,rw), rx, y); y += 54; }
   ctx.fillStyle = "#FFFFFF";
-  const ts = fitText(ctx, album, rw, 82, 800, DISPLAY, 36);
-  ctx.fillText(album, rx, y); y += ts + 34;
+  const tw = wrapFit(ctx, album, rw, 82, 800, DISPLAY, 44, 3);
+  tw.lines.forEach((ln, i) => ctx.fillText(ln, rx, y + i*tw.size*1.08));
+  y += (tw.lines.length-1)*tw.size*1.08 + tw.size + 34;
   const n = Math.max(tracks.length, 1);
   const avail = cy + cs - y;
   const lh = Math.min(50, Math.floor(avail / n));
@@ -1953,8 +1991,9 @@ function drawTeaserBase(ctx, t, idx, textOnly){
   ctx.shadowColor = "transparent";
   if (!cover){
     ctx.fillStyle = "#F5D90A"; ctx.textBaseline = "alphabetic";
-    fitText(ctx, album || artist || "New music", cs-100, 110, 800, DISPLAY, 40);
-    ctx.fillText(album || artist || "New music", cx+50, cy+cs-60);
+    const wf = wrapFit(ctx, album || artist || "New music", cs-100, 110, 800, DISPLAY, 40, 3);
+    const lh = wf.size*1.05;
+    wf.lines.forEach((ln, i) => ctx.fillText(ln, cx+50, cy+cs-60 - (wf.lines.length-1-i)*lh));
   }
   }
   ctx.textAlign = "center"; ctx.textBaseline = "top";
@@ -1962,7 +2001,7 @@ function drawTeaserBase(ctx, t, idx, textOnly){
   const title = t.name.trim() || `Track ${idx+1}`;
   ctx.fillStyle = "#FFFFFF";
   const ts = fitText(ctx, title, 940, 96, 800, DISPLAY, 44);
-  ctx.fillText(title, TW/2, cy+cs+80);
+  ctx.fillText(ellipsize(ctx, title, 940), TW/2, cy+cs+80);
   let y = cy+cs+80+ts+22;
   if (album){ ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.font = `400 40px ${BODY}`; ctx.fillText(ellipsize(ctx, "from " + album, 900), TW/2, y); y += 70; }
   if (cta){
