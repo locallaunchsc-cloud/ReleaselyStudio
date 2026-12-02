@@ -230,6 +230,15 @@ textarea{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:.
 .relcard h3{margin:0 0 4px;font-size:1.05rem}
 .relcard p{margin:0 0 10px;color:var(--muted);font-size:.92rem}
 @media (max-width:640px){.relcard{grid-template-columns:1fr}}
+details.more{margin:0 0 14px;border:1px solid var(--line);border-radius:var(--r-sm);background:rgba(255,255,255,.02)}
+details.more > summary{cursor:pointer;list-style:none;padding:11px 12px;font-size:.84rem;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:8px}
+details.more > summary::-webkit-details-marker{display:none}
+details.more > summary::before{content:"+";display:inline-block;width:14px;text-align:center;color:var(--cobalt)}
+details.more[open] > summary::before{content:"\2212"}
+details.more > summary small{font-weight:400}
+details.more .inner{padding:0 12px 4px}
+details.more textarea{min-height:170px;font-family:inherit;font-size:.92rem;line-height:1.45}
+@media (max-width:640px){details.more .row2{grid-template-columns:1fr}}
 .sharebox{margin-top:18px;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-md);background:rgba(255,255,255,.03)}
 .sharebox h3{margin:0 0 4px;font-size:1.05rem}
 .sharebox p{margin:0 0 6px;color:var(--muted);font-size:.92rem}
@@ -365,6 +374,27 @@ footer.foot{margin-top:40px;color:var(--faint);font-size:.85rem;display:flex;jus
         <label class="f"><span>Album title</span><input id="album" type="text" placeholder="Album title" autocomplete="off"></label>
       </div>
       <label class="f"><span>Release date <small style="font-weight:400;color:var(--muted)">(optional)</small></span><input id="relDate" type="date" autocomplete="off"></label>
+      <details class="more" id="handlesBox">
+        <summary>Your handles <small>(optional)</small></summary>
+        <div class="inner">
+          <div class="row2">
+            <label class="f"><span>Instagram</span><input id="hIg" type="text" placeholder="@yourname or link" autocomplete="off"></label>
+            <label class="f"><span>TikTok</span><input id="hTt" type="text" placeholder="@yourname or link" autocomplete="off"></label>
+            <label class="f"><span>X</span><input id="hX" type="text" placeholder="@yourname or link" autocomplete="off"></label>
+            <label class="f"><span>YouTube</span><input id="hYt" type="text" placeholder="@yourname or link" autocomplete="off"></label>
+          </div>
+          <p class="note" style="margin:-4px 0 10px">Paste a handle or a full link. They go into your YouTube description, your release card and your teaser clips. Saved on this device for your next release.</p>
+        </div>
+      </details>
+      <details class="more" id="lyricsBox">
+        <summary>Lyrics <small>(optional)</small></summary>
+        <div class="inner">
+          <label class="f"><span>Paste lyrics for the whole album</span>
+            <textarea id="lyricsIn" spellcheck="false" placeholder="Put each song's title on its own line, then its lyrics. Or separate songs with a line of ---, in track order."></textarea>
+          </label>
+          <p id="lyricsMatch" class="note" style="margin:-4px 0 10px">Optional. You get a lyrics sheet next to your timestamps, ready to copy or save.</p>
+        </div>
+      </details>
       <label class="f"><span>Cover art</span>
         <div class="coverpick">
           <button id="coverBtn" class="btn ghost small" type="button">Choose image</button>
@@ -444,6 +474,16 @@ footer.foot{margin-top:40px;color:var(--faint);font-size:.85rem;display:flex;jus
     </div>
     <label class="check" style="margin-top:6px"><input id="credit" type="checkbox" checked><span><b>Add a "Made with Releasely" line</b><small>One line under your timestamps. It's how other artists find this free tool.</small></span></label>
     <p id="stampWarn" class="note"></p>
+    <div id="lyricsOut" class="hidden">
+      <label class="f" style="margin-top:14px"><span>Lyrics sheet</span>
+        <textarea id="lyricsSheet" spellcheck="false" style="font-family:inherit;min-height:160px"></textarea>
+      </label>
+      <p class="note" style="margin:-6px 0 10px">YouTube descriptions max out at 5,000 characters, so a full album of lyrics rarely fits there. Paste a song's lyrics into a pinned comment, or save this sheet for your site and captions.</p>
+      <div class="btnrow">
+        <button id="copyLyrics" class="btn ghost" type="button">Copy lyrics</button>
+        <button id="dlLyrics" class="btn ghost" type="button">Download as .txt</button>
+      </div>
+    </div>
     <div id="proPreview" class="propreview hidden">
       <canvas id="proVis" width="440" height="440" aria-label="Your cover with a moving visual"></canvas>
       <div>
@@ -1330,8 +1370,9 @@ function drawReleaseCard(c, info){
   x.fillStyle = "#141833"; x.fillText(label, 102, 106);
   // titles
   x.fillStyle = "#fff"; fitText(x, info.album, w - 160, 92, 800, DISPLAY, 44); x.fillText(ellipsize(x, info.album, w - 160), 80, 1010);
-  x.fillStyle = "rgba(255,255,255,.78)"; fitText(x, info.artist, w - 160, 50, 600, BODY, 28);
-  if (info.artist) x.fillText(ellipsize(x, info.artist, w - 160), 80, 1076);
+  const who = [info.artist, info.handle].filter(Boolean).join("  ·  ");
+  x.fillStyle = "rgba(255,255,255,.78)"; fitText(x, who, w - 160, 50, 600, BODY, 28);
+  if (who) x.fillText(ellipsize(x, who, w - 160), 80, 1076);
   x.fillStyle = "rgba(255,255,255,.6)"; x.font = `500 30px ${BODY}`;
   x.fillText(`${info.songs} song${info.songs === 1 ? "" : "s"} · ${info.mins} min · full album video`, 80, 1132);
   // footer
@@ -1345,7 +1386,7 @@ let rcInfo = null, rcLink = null;
 async function makeReleaseCard(plan, total){
   const c = $("rcCanvas");
   try { await document.fonts.ready; } catch {}
-  rcInfo = {album: $("album").value.trim() || "New Album", artist: $("artist").value.trim(), songs: plan.length, mins: Math.max(1, Math.round(total/SR/60))};
+  rcInfo = {album: $("album").value.trim() || "New Album", artist: $("artist").value.trim(), songs: plan.length, mins: Math.max(1, Math.round(total/SR/60)), handle: primaryHandle()};
   drawReleaseCard(c, rcInfo);
   rcLink = SITE;
   try {
@@ -1436,6 +1477,7 @@ function render(){
   $("render").disabled = !ready || rendering || !supported;
   $("tzMake").disabled = !ready || !tracks.every(t => t.analysis) || rendering || !supported;
   drawPreview();
+  if (typeof lyricsStatus === "function") lyricsStatus();
 }
 function move(from, to){
   if (to<0 || to>=tracks.length) return;
@@ -1912,8 +1954,9 @@ async function renderVideo(){
       $("outVideo").src = output.url;
       $("outInfo").textContent = `${fmtTime(total/SR)} long, ${fmtBytes(blob.size)}, ${ext.toUpperCase()}`;
     }
-    $("stamps").value = timestampsText(plan, total);
+    $("stamps").value = timestampsText(plan, total) + (handlesBlock() ? "\n\n" + handlesBlock() : "");
     applyCredit();
+    showLyricsSheet(plan, total);
     $("stampWarn").textContent = checkChapters(plan, total);
     $("result").classList.remove("hidden");
     showProPreview();
@@ -2009,7 +2052,10 @@ function drawTeaserBase(ctx, t, idx, textOnly){
     const w = Math.min(940, ctx.measureText(cta).width + 70);
     ctx.fillStyle = "#F5D90A"; roundRect(ctx, (TW-w)/2, y+20, w, 84, 42); ctx.fill();
     ctx.fillStyle = "#141833"; ctx.fillText(ellipsize(ctx, cta, w-60), TW/2, y+37);
+    y += 124;
   }
+  const hnd = primaryHandle();
+  if (hnd){ ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.font = `600 42px ${BODY}`; ctx.fillText(ellipsize(ctx, hnd, 900), TW/2, y + 20); }
   ctx.restore();
 }
 function roundRect(ctx,x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
@@ -2202,6 +2248,115 @@ $("copyStamps").onclick = async () => {
   $("copyStamps").textContent = "Copied";
   setTimeout(() => $("copyStamps").textContent = "Copy description", 1500);
 };
+
+/* ---------- handles + lyrics ---------- */
+const HANDLE_FIELDS = [
+  {id:"hIg", label:"Instagram", make:h => "https://instagram.com/" + h},
+  {id:"hTt", label:"TikTok",    make:h => "https://tiktok.com/@" + h},
+  {id:"hX",  label:"X",         make:h => "https://x.com/" + h},
+  {id:"hYt", label:"YouTube",   make:h => "https://youtube.com/@" + h}
+];
+function parseHandle(raw, make){
+  let v = (raw || "").trim();
+  if (!v) return null;
+  if (/^(https?:\/\/|www\.|[a-z0-9-]+\.(com|tv|be)\/)/i.test(v)){
+    const url = (/^https?:\/\//i.test(v) ? v : "https://" + v.replace(/^\/+/, "")).split(/[?#]/)[0].replace(/\/+$/, "");
+    const seg = v.replace(/^https?:\/\//i, "").split(/[?#]/)[0].split("/").filter(Boolean).pop() || "";
+    return {handle: seg.replace(/^@/, ""), url};
+  }
+  const h = v.replace(/^@+/, "").replace(/[^\w.\-]/g, "");
+  return h ? {handle: h, url: make(h)} : null;
+}
+function getHandles(){
+  return HANDLE_FIELDS.map(f => {
+    const el = $(f.id), r = el ? parseHandle(el.value, f.make) : null;
+    return r && r.handle ? {label: f.label, handle: r.handle, url: r.url} : null;
+  }).filter(Boolean);
+}
+function primaryHandle(){ const h = getHandles()[0]; return h ? "@" + h.handle : ""; }
+function handlesBlock(){
+  const hs = getHandles();
+  if (!hs.length) return "";
+  const who = $("artist").value.trim();
+  return (who ? "Follow " + who + ":" : "Follow me:") + "\n" + hs.map(h => h.label + ": " + h.url).join("\n");
+}
+const normT = s => (s || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+function parseLyrics(text){
+  const raw = (text || "").replace(/\r/g, "").trim();
+  const out = tracks.map(() => null);
+  if (!raw || !tracks.length) return {out, matched: 0, mode: "none"};
+  const names = tracks.map(t => normT(t.name));
+  const find = line => {
+    const n = normT(line).replace(/^(track|song)? ?\d+ /, "");
+    if (!n) return -1;
+    for (let i = 0; i < names.length; i++) if (names[i] && names[i] === n && out[i] === null) return i;
+    return -1;
+  };
+  let cur = -1, hits = 0; const bufs = tracks.map(() => []);
+  for (const line of raw.split("\n")){
+    const i = line.trim().length < 80 ? find(line) : -1;
+    if (i >= 0){ cur = i; out[i] = ""; hits++; continue; }
+    if (cur >= 0) bufs[cur].push(line);
+  }
+  if (hits){
+    bufs.forEach((b, i) => { if (out[i] !== null) out[i] = b.join("\n").trim(); });
+    return {out, matched: out.filter(v => v).length, mode: "titles"};
+  }
+  const blocks = raw.split(/\n\s*-{3,}\s*\n|\n\s*\n\s*\n+/).map(b => b.trim()).filter(Boolean);
+  if (blocks.length >= 2 || (blocks.length === 1 && tracks.length === 1)){
+    blocks.forEach((b, i) => { if (i < out.length) out[i] = b; });
+    return {out, matched: Math.min(blocks.length, out.length), mode: "order", extra: Math.max(0, blocks.length - out.length)};
+  }
+  return {out, matched: 0, mode: "unclear"};
+}
+function lyricsStatus(){
+  const el = $("lyricsMatch"), txt = $("lyricsIn").value;
+  if (!txt.trim()){ el.textContent = "Optional. You get a lyrics sheet next to your timestamps, ready to copy or save."; return; }
+  if (!tracks.length){ el.textContent = "Add your MP3s first and I'll match the lyrics to your songs."; return; }
+  const r = parseLyrics(txt);
+  if (r.mode === "unclear"){ el.textContent = "I couldn't tell where each song starts. Put each song's title on its own line above its lyrics, or separate songs with a line of ---."; return; }
+  const missing = tracks.filter((t, i) => !r.out[i]).map(t => t.name.trim() || "Untitled");
+  let m = `Matched ${r.matched} of ${tracks.length} songs ${r.mode === "titles" ? "by title" : "in track order"}.`;
+  if (r.extra) m += ` ${r.extra} extra block${r.extra > 1 ? "s" : ""} had no song to go with.`;
+  if (missing.length && missing.length < tracks.length) m += " No lyrics for: " + missing.slice(0, 3).join(", ") + (missing.length > 3 ? " and " + (missing.length - 3) + " more." : ".");
+  el.textContent = m;
+}
+function showLyricsSheet(plan, total){
+  const box = $("lyricsOut"), txt = $("lyricsIn").value;
+  const r = parseLyrics(txt);
+  if (!txt.trim() || !r.matched){ box.classList.add("hidden"); return; }
+  const long = total/SR >= 3600;
+  const parts = plan.map(p => {
+    const l = r.out[p.i]; if (!l) return "";
+    const nm = tracks[p.i].name.trim() || "Track " + (p.i + 1);
+    return `${nm} (${fmtTime(p.start/SR, long)})\n\n${l}`;
+  }).filter(Boolean);
+  $("lyricsSheet").value = parts.join("\n\n\n");
+  box.classList.remove("hidden");
+}
+$("lyricsIn").oninput = lyricsStatus;
+$("copyLyrics").onclick = async () => {
+  const ta = $("lyricsSheet");
+  try { await navigator.clipboard.writeText(ta.value); } catch { ta.select(); document.execCommand("copy"); }
+  $("copyLyrics").textContent = "Copied";
+  setTimeout(() => $("copyLyrics").textContent = "Copy lyrics", 1500);
+};
+$("dlLyrics").onclick = () => output && saveFile(output.stampsName.replace(/ timestamps\.txt$/, " lyrics.txt"), $("lyricsSheet").value);
+// remember artist + handles on this device (never leaves the browser)
+try {
+  const sv = JSON.parse(localStorage.getItem("rl_profile") || "{}");
+  if (sv.artist && !$("artist").value) $("artist").value = sv.artist;
+  HANDLE_FIELDS.forEach(f => { if (sv[f.id]) $(f.id).value = sv[f.id]; });
+  if (HANDLE_FIELDS.some(f => sv[f.id])) $("handlesBox").open = true;
+} catch {}
+function saveProfile(){
+  try {
+    const o = {artist: $("artist").value}; HANDLE_FIELDS.forEach(f => o[f.id] = $(f.id).value);
+    localStorage.setItem("rl_profile", JSON.stringify(o));
+  } catch {}
+}
+["artist", ...HANDLE_FIELDS.map(f => f.id)].forEach(id => $(id).addEventListener("input", saveProfile));
+HANDLE_FIELDS.forEach(f => $(f.id).addEventListener("input", () => { try { drawPreview(); } catch {} }));
 
 /* ---------- donations ---------- */
 function setupDonations(){
